@@ -393,7 +393,6 @@ class _RulesPageState extends State<RulesPage> {
               children: [
                 Text('规则速查', style: GlassTypography.display),
                 const SizedBox(height: 3),
-                // 副标题裸露在流动光斑上，用高对比辅助字（captionStrong）
                 Text('番型倍数与牌例 · 数据来自本地规则文档',
                     style: GlassTypography.captionStrong),
               ],
@@ -403,6 +402,7 @@ class _RulesPageState extends State<RulesPage> {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
             child: GlassInputField(
               controller: _searchCtrl,
+              accent: GlassColors.iceBlue,
               hint: '搜索番型或规则，如「七对」「杠」',
               prefixIcon: Icons.search_rounded,
               onChanged: (v) => setState(() => _query = v.trim()),
@@ -410,22 +410,19 @@ class _RulesPageState extends State<RulesPage> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 118),
-              children: [
+            child: CustomScrollView(
+              slivers: [
                 if (entries.isEmpty)
-                  _emptyResult()
+                  SliverToBoxAdapter(child: _emptyResult())
                 else ...[
-                  if (basics.isNotEmpty) ...[
-                    _sectionTitle('基础玩法', GlassColors.iceBlue),
-                    for (final e in basics) _ruleTile(e, GlassColors.iceBlue),
-                    const SizedBox(height: 10),
-                  ],
-                  if (fans.isNotEmpty) ...[
-                    _sectionTitle('番型速查', GlassColors.mint),
-                    for (final e in fans) _ruleTile(e, GlassColors.mint),
-                  ],
+                  if (basics.isNotEmpty)
+                    _ruleGroup('基础玩法', basics, GlassColors.iceBlue),
+                  if (fans.isNotEmpty)
+                    _ruleGroup('番型速查', fans, GlassColors.mint),
                 ],
+                SliverToBoxAdapter(
+                  child: SizedBox(height: GlassBottomBar.clearance(context)),
+                ),
               ],
             ),
           ),
@@ -435,11 +432,8 @@ class _RulesPageState extends State<RulesPage> {
   }
 
   Widget _emptyResult() {
-    return GlassCard(
-      frost: false,
-      tintStrength: 0.45,
-      shadow: false,
-      radius: 20,
+    return GlassCard.section(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
       child: Column(
         children: [
@@ -452,41 +446,56 @@ class _RulesPageState extends State<RulesPage> {
     );
   }
 
-  Widget _sectionTitle(String text, Color accent) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 10, top: 4),
-      child: Row(
-        children: [
-          Container(
-            width: 5,
-            height: 16,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: GlassLight.begin,
-                end: GlassLight.end,
-                colors: [accent.lighten(0.2), accent],
-              ),
-              borderRadius: BorderRadius.circular(GlassRadius.pill),
+  Widget _ruleGroup(String title, List<RuleEntry> rules, Color accent) {
+    // 每块玻璃最多四行，长列表滚动到中段也能看到上下弧边。
+    const rowsPerCard = 4;
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
+              child: Text(title,
+                  style: GlassTypography.body.copyWith(fontWeight: FontWeight.w700)),
             ),
           ),
-          const SizedBox(width: 8),
-          Text(text, style: GlassTypography.titleSm),
+          SliverList.separated(
+            itemCount: (rules.length / rowsPerCard).ceil(),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, index) {
+              final rows = rules.skip(index * rowsPerCard).take(rowsPerCard);
+              return GlassCard.section(
+                child: Column(
+                  children: [
+                    for (final (i, entry) in rows.indexed) ...[
+                      if (i > 0)
+                        Divider(
+                          indent: 16,
+                          endIndent: 16,
+                          height: 1,
+                          thickness: 0.5,
+                          color: GlassColors.textSecondary.withValues(alpha: 0.16),
+                        ),
+                      _ruleTile(entry, accent),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
   }
 
   Widget _ruleTile(RuleEntry e, Color accent) {
-    return GlassCard(
-      frost: false,
-      tintStrength: 0.5,
-      shadow: false,
-      radius: 16,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => _openDetail(e, accent),
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _openDetail(e, accent),
+      child: Padding(
+        // 留出玻璃分组间隙，保持接近原来的列表密度。
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
             Expanded(
@@ -499,8 +508,6 @@ class _RulesPageState extends State<RulesPage> {
                           fontWeight: FontWeight.w700,
                           color: GlassColors.textPrimary)),
                   const SizedBox(height: 3),
-                  // 列表描述：薄玻璃(tint 0.5)挡不住浅色光斑穿透，
-                  // tertiary 对比不足，升 captionStrong
                   Text(e.desc,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -522,24 +529,26 @@ class _RulesPageState extends State<RulesPage> {
     );
   }
 
-  /// 倍数徽标：薄荷系对角渐变小凸起。
+  /// 沿用明暗主题滑块的薄荷和浅金配色，徽标不单独采样底图。
   Widget _multiplierBadge(String text, Color accent) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: GlassLight.begin,
           end: GlassLight.end,
-          colors: [accent.lighten(0.24), accent.darken(0.08)],
+          colors: GlassColors.current.thumbFill(accent),
         ),
         borderRadius: BorderRadius.circular(GlassRadius.pill),
-        boxShadow: GlassShadow.chip(accent),
+        border: Border.all(color: GlassColors.rim(0.76)),
       ),
-      child: Text(text,
-          style: TextStyle(
-              color: GlassColors.textOnAccent,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Text(text,
+            style: TextStyle(
+                color: GlassColors.thumbInk(accent),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700)),
+      ),
     );
   }
 
@@ -571,6 +580,7 @@ class _RulesPageState extends State<RulesPage> {
               const SizedBox(height: 12),
               GlassCard(
                 frost: false,
+                raisedEdge: true,
                 surfaceTint: GlassColors.warning,
                 tintStrength: 0.14,
                 shadow: false,
@@ -648,6 +658,7 @@ class _RulesPageState extends State<RulesPage> {
   Widget _exampleCard(RuleEntry e) {
     return GlassCard(
       frost: false,
+      raisedEdge: true,
       surfaceTint: GlassColors.mint,
       tintStrength: 0.13,
       shadow: false,

@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../../core/advice.dart';
 import '../../core/fan.dart';
 import '../../core/feedback.dart';
+import '../../core/forecast.dart';
 import '../../core/hand_state.dart';
 import '../../core/meld_advice.dart';
 import '../../core/result.dart';
@@ -13,6 +13,8 @@ import '../../core/ting.dart';
 import '../../core/tile.dart';
 import '../../core/win.dart';
 import '../../design_system/design_system.dart';
+import 'discard_panel.dart';
+import 'result_scroll.dart';
 import 'widgets.dart';
 
 /// 主页：标题栏 → 牌池玻璃卡（顶）→ 手牌玻璃卡（中）→ 结果区（下）。
@@ -31,14 +33,30 @@ class CalculatorPage extends StatefulWidget {
 }
 
 class _CalculatorPageState extends State<CalculatorPage> {
+  final _scroll = ScrollController();
+  final _inputsKey = GlobalKey();
   late final Uint8List _counts = _initCounts();
   final List<Uint8List> _undoStack = [];
   WinContext _ctx = const WinContext(selfDraw: true); // 默认自摸：展示完整番型潜力
+  DiscardStrategy _strategy = DiscardStrategy.balanced;
   final Set<int> _honorMelds = {};
 
   /// 他家已见张数（长按牌池标记，M8.4）。独立于撤销栈——标记描述的是
   /// 场上信息，不随手牌编辑回退；重置（新一局）时清空。
   final Uint8List _seen = Uint8List(kTileKindCount);
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changeStrategy(DiscardStrategy strategy) {
+    // 深入列表后换策略，直接看新首选。仍在录牌时则保持当前位置。
+    final start = _inputsKey.currentContext!.size!.height;
+    if (_scroll.offset > start) _scroll.jumpTo(start);
+    setState(() => _strategy = strategy);
+  }
 
   Uint8List _initCounts() {
     final c = Uint8List(kTileKindCount);
@@ -62,13 +80,16 @@ class _CalculatorPageState extends State<CalculatorPage> {
   HandState get _handState => HandState(_counts, _honorMelds, externalSeen: _seen);
 
   void _add(int t) {
-    if (_counts[t] >= 4) return;
+    if (!_canAdd(t)) return;
     AppFeedback.tap();
     setState(() {
       _pushUndo();
       _counts[t]++;
     });
   }
+
+  bool _canAdd(int t) => _total < 14 - 3 * _honorMelds.length &&
+      _handState.remainCount(t) > 0;
 
   void _remove(int t) {
     if (_counts[t] == 0) return;
@@ -85,6 +106,15 @@ class _CalculatorPageState extends State<CalculatorPage> {
 
   void _undo() {
     if (_undoStack.isEmpty) return;
+    // 已见牌和副露独立于手牌撤销，避免恢复出第 5 张或过多副露。
+    final previous = HandState(_undoStack.last, _honorMelds, externalSeen: _seen);
+    if (previous.count + 3 * _honorMelds.length > 14 ||
+        kAllTiles.any((t) => previous.seenCount(t) > 4)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('上一步与当前标记冲突，请先调整已见牌或碰杠标记'),
+      ));
+      return;
+    }
     setState(() {
       _counts.setAll(0, _undoStack.removeLast());
     });
@@ -228,18 +258,41 @@ class _CalculatorPageState extends State<CalculatorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final result = analyzeHand(_handState, _ctx);
+    final result = analyzeHand(_handState, _ctx, strategy: _strategy);
+    // 回顶按钮与悬浮底栏之间留 16，避免触控区域重叠。
+    final buttonBottom = GlassBottomBar.clearance(context);
     return SafeArea(
-      bottom: false, // 底部安全区由外层 GlassBottomBar 区域处理
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      bottom: false,
+      child: Stack(
         children: [
-          _buildHeader(),
-          _buildPoolCard(),
-          const SizedBox(height: 12),
-          _buildHandCard(result),
-          const SizedBox(height: 12),
-          Expanded(child: _buildResult(result)),
+          CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  key: _inputsKey,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    _buildPoolCard(),
+                    const SizedBox(height: 12),
+                    _buildHandCard(result),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+              _buildResult(result),
+              // 末行能完全滑到按钮上方，保留整行的点击区域。
+              SliverToBoxAdapter(
+                child: SizedBox(height: buttonBottom + BackToTopButton.size + 8),
+              ),
+            ],
+          ),
+          Positioned(
+            right: 20,
+            bottom: buttonBottom,
+            child: BackToTopButton(controller: _scroll),
+          ),
         ],
       ),
     );
@@ -258,42 +311,50 @@ class _CalculatorPageState extends State<CalculatorPage> {
               children: [
                 Text('卡五星听牌器', style: GlassTypography.display),
                 const SizedBox(height: 3),
-                // 副标题裸露在流动光斑上，用高对比辅助字（captionStrong）
+                // 副标题直接叠在底图上，用高对比辅助字（captionStrong）。
                 Text('筒 · 条 · 中发白 · 即时听牌与打牌建议',
                     style: GlassTypography.captionStrong),
               ],
             ),
           ),
-          SkeuoButton(
-            icon: Icons.undo_rounded,
-            glass: true,
-            haptics: false,
-            minHeight: 36,
-            onPressed: _undoStack.isEmpty ? null : _undo,
+          Tooltip(
+            message: '撤销',
+            child: SkeuoButton(
+              icon: Icons.undo_rounded,
+              glass: true,
+              haptics: false,
+              onPressed: _undoStack.isEmpty ? null : _undo,
+            ),
           ),
-          const SizedBox(width: 8),
-          SkeuoButton(
-            icon: Icons.restart_alt_rounded,
-            glass: true,
-            accent: GlassColors.danger,
-            haptics: false,
-            minHeight: 36,
-            onPressed: _total == 0 ? null : _reset,
+          const SizedBox(width: 9),
+          Tooltip(
+            message: '重置',
+            child: SkeuoButton(
+              icon: Icons.restart_alt_rounded,
+              glass: true,
+              accent: GlassColors.danger,
+              haptics: false,
+              onPressed: _total == 0 && _honorMelds.isEmpty && !_seen.any((n) => n > 0)
+                  ? null : _reset,
+            ),
           ),
         ],
       ),
     );
   }
 
-  // ---------------- 牌池（置顶玻璃卡） ----------------
+  // ---------------- 牌池（录牌区） ----------------
 
   Widget _buildPoolCard() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GlassCard(
         padding: const EdgeInsets.all(10),
-        radius: 22,
-        blurSigma: 14,
+        radius: 25,
+        // 牌池和手牌保留底图细节，靠窄边曲面反光表现厚度。
+        frost: false,
+        liquid: true,
+        tintStrength: GlassColors.isDark ? 0.55 : 0.40,
         ambient: GlassColors.mint, // 牌池近影染薄荷，呼应顶部光斑
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -321,7 +382,7 @@ class _CalculatorPageState extends State<CalculatorPage> {
               child: PoolTileCell(
                 tile: t,
                 count: _counts[t],
-                onTap: () => _add(t),
+                onTap: _canAdd(t) ? () => _add(t) : null,
                 onLongPress: () => _showSeenSheet(t),
                 externalSeen: _seen[t],
               ),
@@ -334,11 +395,25 @@ class _CalculatorPageState extends State<CalculatorPage> {
         ],
       );
     }
+    final visible = _seen.fold<int>(0, (n, v) => n + v);
     return Row(children: [
       for (var i = 0; i < cells.length; i++) ...[
         if (i > 0) SizedBox(width: gap),
         cells[i],
       ],
+      const SizedBox(width: 12),
+      Expanded(
+        child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          Icon(visible > 0 ? Icons.visibility_outlined : Icons.touch_app_outlined,
+              color: GlassColors.textSecondary, size: 16),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(visible > 0 ? '他家已见 $visible 张' : '长按标记已见牌',
+                textAlign: TextAlign.end, style: GlassTypography.captionStrong),
+          ),
+          const SizedBox(width: 6),
+        ]),
+      ),
     ]);
   }
 
@@ -390,8 +465,10 @@ class _CalculatorPageState extends State<CalculatorPage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GlassCard(
         padding: const EdgeInsets.all(12),
-        radius: 22,
-        blurSigma: 14,
+        radius: 26,
+        frost: false,
+        liquid: true,
+        tintStrength: GlassColors.isDark ? 0.55 : 0.40,
         ambient: GlassColors.iceBlue, // 手牌卡近影染冰蓝
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -436,48 +513,57 @@ class _CalculatorPageState extends State<CalculatorPage> {
   /// 手牌托盘：比卡片更深一层的浅玻璃凹槽，视觉上"嵌"进卡片。
   Widget _handTray() {
     final total = _total;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 64),
-      width: double.infinity,
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: GlassLight.begin,
-          end: GlassLight.end,
-          colors: [
-            GlassColors.surface(0.42), // 槽底左上：受光亮
-            GlassColors.surface(0.16), // 槽底右下：背光暗 → 凹陷感
-          ],
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GlassColors.rim(0.55)),
+    final dark = GlassColors.isDark;
+    final ink = GlassColors.shadowInk;
+    return CustomPaint(
+      foregroundPainter: GlassInsetPainter(
+        borderWidth: 1,
+        radius: 16,
+        depth: 6, // 内影收在托盘留白中，避开第一排牌的顶边。
+        shadowColor: ink.withValues(alpha: dark ? 0.64 : 0.24),
       ),
-      child: total == 0
-          ? Center(
-              child: Text('点击上方牌池录入手牌（已碰/杠的牌不用录入）',
-                  style: GlassTypography.caption),
-            )
-          : Builder(builder: (context) {
-              final tiles = <int>[];
-              for (var t = 0; t < kTileKindCount; t++) {
-                tiles.addAll(List.filled(_counts[t], t));
-              }
-              return Wrap(
-                spacing: 3,
-                runSpacing: 4,
-                children: [
-                  for (final t in tiles)
-                    InkWell(
-                      onTap: () {
-                        AppFeedback.tap();
-                        _remove(t);
-                      },
-                      borderRadius: BorderRadius.circular(6),
-                      child: TileCard(tile: t, width: 34),
-                    ),
-                ],
-              );
-            }),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 64),
+        width: double.infinity,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: GlassLight.begin,
+            end: GlassLight.end,
+            colors: dark
+                ? [ink.withValues(alpha: 0.24), ink.withValues(alpha: 0.44)]
+                : [GlassColors.surface(0.34), GlassColors.iceBlue.withValues(alpha: 0.08)],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: GlassColors.rim(0.55)),
+        ),
+        child: total == 0
+            ? Center(
+                child: Text('点击上方牌池录入手牌（已碰/杠的牌不用录入）',
+                    style: GlassTypography.caption),
+              )
+            : Builder(builder: (context) {
+                final tiles = <int>[];
+                for (var t = 0; t < kTileKindCount; t++) {
+                  tiles.addAll(List.filled(_counts[t], t));
+                }
+                return Wrap(
+                  spacing: 3,
+                  runSpacing: 4,
+                  children: [
+                    for (final t in tiles)
+                      InkWell(
+                        onTap: () {
+                          AppFeedback.tap();
+                          _remove(t);
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: TileCard(tile: t, width: 34),
+                      ),
+                  ],
+                );
+              }),
+      ),
     );
   }
 
@@ -490,21 +576,22 @@ class _CalculatorPageState extends State<CalculatorPage> {
       spacing: 5,
       runSpacing: 3,
       children: [
+        // 互斥胡法不能叠加，否则接炮机会会被当成下一摸自摸。
         _ctxChip('自摸', _ctx.selfDraw, (v) {
-          setState(() => _ctx = _ctx.copyWith(selfDraw: v));
+          setState(() => _ctx = WinContext(selfDraw: v));
         }),
         // 杠上开花本身即自摸：打开时联动开启自摸，避免"开了杠上开花
         // 却因未开自摸而不生效"的困惑
         _ctxChip('杠上开花', _ctx.afterGang, (v) {
           setState(() => _ctx = v
-              ? _ctx.copyWith(afterGang: true, selfDraw: true)
+              ? const WinContext(afterGang: true, selfDraw: true)
               : _ctx.copyWith(afterGang: false));
         }),
         _ctxChip('抢杠', _ctx.robKong, (v) {
-          setState(() => _ctx = _ctx.copyWith(robKong: v));
+          setState(() => _ctx = WinContext(robKong: v));
         }),
         _ctxChip('杠上炮', _ctx.gangPao, (v) {
-          setState(() => _ctx = _ctx.copyWith(gangPao: v));
+          setState(() => _ctx = WinContext(gangPao: v));
         }),
         if (result.meldCount > 0) ...[
           // 竖分隔线：rim() 门面（暗色收敛），不能 const —— 门面随主题换值
@@ -521,6 +608,13 @@ class _CalculatorPageState extends State<CalculatorPage> {
           ),
           for (final t in kHonorTiles)
             _ctxChip('碰${tileName(t)}', _honorMelds.contains(t), (v) {
+              if (v && (_counts[t] + _seen[t] > 1 ||
+                  _honorMelds.length >= result.meldCount)) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('请检查该牌的已见张数和可标记的碰杠组数'),
+                ));
+                return;
+              }
               setState(() {
                 v ? _honorMelds.add(t) : _honorMelds.remove(t);
               });
@@ -534,10 +628,8 @@ class _CalculatorPageState extends State<CalculatorPage> {
   /// InkWell 内垫垂直 padding 撑出 ~36px 触控热区（视觉不变、
   /// 不占用水平空间，Wrap 保持横排；空间优先于 44 标准）。
   Widget _ctxChip(String label, bool value, ValueChanged<bool> onChanged) {
-    final (base, border, fg) = value
-        ? (GlassColors.mint, GlassColors.mint.withValues(alpha: 0.65),
-            GlassColors.mintDeep)
-        : (Colors.white, GlassColors.rim(0.62), GlassColors.textSecondary);
+    final base = GlassColors.mint;
+    final fg = value ? GlassColors.mintDeep : GlassColors.textSecondary;
     return InkWell(
       onTap: () {
         AppFeedback.tap();
@@ -546,7 +638,7 @@ class _CalculatorPageState extends State<CalculatorPage> {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3.5),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: GlassLight.begin,
@@ -561,11 +653,12 @@ class _CalculatorPageState extends State<CalculatorPage> {
               ],
             ),
             borderRadius: BorderRadius.circular(GlassRadius.pill),
-            border: Border.all(color: border),
+            border: Border.all(color: value
+                ? base.withValues(alpha: 0.62) : GlassColors.rim(0.42)),
           ),
           child: Text(label,
               style: TextStyle(
-                  color: fg, fontSize: 11, fontWeight: FontWeight.w700)),
+                  color: fg, fontSize: 12, fontWeight: value ? FontWeight.w700 : FontWeight.w500)),
         ),
       ),
     );
@@ -620,6 +713,11 @@ class _CalculatorPageState extends State<CalculatorPage> {
             '长按牌池牌面，标记他家弃牌 / 碰 / 杠的已见张',
           ),
           _tipRow(
+            Icons.lightbulb_outline_rounded,
+            '打牌建议',
+            '选择均衡、快胡、大番或防守，点建议查看原因和摸打路线',
+          ),
+          _tipRow(
             Icons.info_outline_rounded,
             '碰 / 杠的牌不用录入',
             '程序自动推断：碰一组后待摸 10 张、待打 11 张',
@@ -629,43 +727,41 @@ class _CalculatorPageState extends State<CalculatorPage> {
     );
   }
 
-  /// 教程行：白玻璃行 + 中性色图标（与已见牌弹层 actionRow 同结构）。
+  /// 教程共享一块玻璃，用图标区分操作，避免嵌套卡片挤占空间。
   Widget _tipRow(IconData icon, String title, String subtitle) {
+    final ink = switch (icon) {
+      Icons.add_circle_outline_rounded => GlassColors.mintDeep,
+      Icons.remove_circle_outline_rounded => GlassColors.dangerDeep,
+      Icons.outbound_rounded => GlassColors.iceDeep,
+      Icons.lightbulb_outline_rounded => GlassColors.warningDeep,
+      _ => GlassColors.lavenderDeep,
+    };
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: GlassLight.begin,
-            end: GlassLight.end,
-            colors: [
-              GlassColors.surface(0.55),
-              GlassColors.surface(0.26),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(GlassRadius.sm),
-          border: Border.all(color: GlassColors.rim(0.55)),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: GlassColors.neutralDeep),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: TextStyle(
-                          color: GlassColors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700)),
-                  Text(subtitle, style: GlassTypography.caption),
-                ],
-              ),
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ink.withValues(alpha: 0.1),
             ),
-          ],
-        ),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Icon(icon, size: 20, color: ink),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: GlassTypography.titleSm),
+                const SizedBox(height: 1),
+                Text(subtitle, style: GlassTypography.captionStrong),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -679,24 +775,23 @@ class _CalculatorPageState extends State<CalculatorPage> {
         : meld.options.where((o) => isWorthShowing(o, meld)).toList();
     final totalRemain = ukeire.totalRemain;
 
-    final children = <Widget>[
-      if (ukeire.shanten == 0)
-        _badgeHeader(
+    final header = ukeire.shanten == 0
+        ? _badgeHeader(
           icon: Icons.check_circle_outline_rounded,
           color: GlassColors.mint,
           deepColor: GlassColors.mintDeep,
           title: '听牌',
-          subtitle: '听 ${ukeire.accepted.length} 种 · 共 $totalRemain 张',
+          subtitle: totalRemain == 0 ? '所听牌均已见完' :
+              '听 ${ukeire.liveKinds} 种 · 共 $totalRemain 张',
         )
-      else
-        _badgeHeader(
+        : _badgeHeader(
           icon: Icons.arrow_circle_up_rounded,
           color: GlassColors.iceBlue,
           deepColor: GlassColors.iceDeep,
           title: '未听牌 · ${ukeire.shanten} 向听',
-          subtitle: '进张 ${ukeire.accepted.length} 种 · 共 $totalRemain 张',
-        ),
-      const SizedBox(height: 8),
+          subtitle: '进张 ${ukeire.liveKinds} 种 · 共 $totalRemain 张',
+        );
+    final children = <Widget>[
       if (ukeire.shanten == 0)
         for (final w in ukeire.accepted) _waitCard(w)
       else if (ukeire.accepted.isEmpty)
@@ -730,9 +825,9 @@ class _CalculatorPageState extends State<CalculatorPage> {
           ),
       ],
     ];
-    return ListView(
-      padding: _resultPadding(),
-      children: children,
+    return ResultSection(
+      header: header,
+      body: SliverList.list(children: children),
     );
   }
 
@@ -820,6 +915,7 @@ class _CalculatorPageState extends State<CalculatorPage> {
   }
 
   String _meldShantenText(MeldOption o, MeldAdvice m) {
+    if (o.shantenAfter == 0 && o.totalRemain == 0) return '鸣后听牌已见完';
     if (o.breaksTenpai) return '鸣后掉到 ${o.shantenAfter} 向听';
     if (m.currentShanten == 0 && o.shantenAfter == 0) return '鸣后仍听牌';
     if (o.shantenAfter == 0) return '${m.currentShanten} 向听 → 听牌';
@@ -878,45 +974,16 @@ class _CalculatorPageState extends State<CalculatorPage> {
     }
     final advice = result.advice!;
     if (advice.options.isEmpty) {
-      return const SizedBox.shrink();
+      return const SliverToBoxAdapter();
     }
-    final best = advice.options.first;
-    return ListView.builder(
-      padding: _resultPadding(),
-      itemCount: advice.options.length + 1,
-      itemBuilder: (context, i) {
-        if (i == 0) {
-          final tingCount = advice.options.where((o) => o.tenpai).length;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _badgeHeader(
-                icon: Icons.lightbulb_outline_rounded,
-                color: GlassColors.warning,
-                deepColor: GlassColors.warningDeep,
-                title: '打牌建议',
-                subtitle: tingCount > 0
-                    ? '$tingCount 种打法可听牌'
-                    : '暂无可听牌打法，按进张排序',
-              ),
-              if (result.notices.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, left: 4),
-                  child: Text(result.notices.join('\n'),
-                      style: GlassTypography.caption),
-                ),
-            ],
-          );
-        }
-        final opt = advice.options[i - 1];
-        return _discardCard(opt,
-            advice: advice,
-            isBest: identical(opt, best) && opt.tenpai);
-      },
+    return DiscardPanel(
+      advice: advice,
+      strategy: _strategy,
+      contextFlags: _ctx,
+      notices: result.notices,
+      onChanged: _changeStrategy,
     );
   }
-
-  EdgeInsets _resultPadding() => const EdgeInsets.fromLTRB(16, 4, 16, 118);
 
   // ---------------- 结果区零件 ----------------
 
@@ -927,14 +994,15 @@ class _CalculatorPageState extends State<CalculatorPage> {
     required String title,
     required String subtitle,
   }) {
-    // 状态头卡：彩色薄玻璃（tint 强度仅 0.13，底图光斑可透）
+    // 摘要随列表吸顶，底色比列表行更实。
     return GlassCard(
       frost: false,
-      surfaceTint: color,
-      tintStrength: 0.13,
+      surfaceTint: Color.lerp(GlassColors.glassWhite, color, 0.26),
+      tintStrength: 0.85,
+      raisedEdge: true,
       shadow: false,
-      radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      radius: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -956,7 +1024,6 @@ class _CalculatorPageState extends State<CalculatorPage> {
               subtitle,
               maxLines: 2,
               textAlign: TextAlign.right,
-              // tint 0.13 极薄玻璃会被光斑穿透，辅助字用高对比变体
               style: GlassTypography.captionStrong,
             ),
           ),
@@ -1108,137 +1175,6 @@ class _CalculatorPageState extends State<CalculatorPage> {
     );
   }
 
-  Widget _discardCard(DiscardOptionV2 opt,
-      {required DiscardAdvice advice, required bool isBest}) {
-    final (accent, accentDeep) = opt.tenpai
-        ? (GlassColors.mint, GlassColors.mintDeep)
-        : (GlassColors.iceBlue, GlassColors.iceDeep);
-    final loss = advice.lossHints[opt.discard];
-    return GlassCard(
-      frost: false,
-      // 推荐打法：薄荷染色玻璃 + 外发光描边突出
-      surfaceTint: isBest ? accent : GlassColors.glassWhite,
-      tintStrength: isBest ? 0.18 : 0.5,
-      shadow: false,
-      radius: 16,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Row(
-        children: [
-          if (isBest) ...[
-            _bestBadge(accent),
-            const SizedBox(width: 6),
-          ],
-          Text('打', style: TextStyle(color: GlassColors.textTertiary, fontSize: 13)),
-          const SizedBox(width: 6),
-          MiniTile(tile: opt.discard, width: 30),
-          const SizedBox(width: 6),
-          SizedBox(
-            width: 46,
-            child: Text(tileName(opt.discard),
-                style: TextStyle(
-                    color: GlassColors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700)),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  opt.tenpai
-                      ? '听牌 · 听 ${opt.ukeire.accepted.length} 种 · 共 ${opt.totalRemain} 张'
-                      : '未听 · ${opt.shanten} 向听 · 进张 ${opt.ukeire.accepted.length} 种 ${opt.totalRemain} 张',
-                  style: TextStyle(
-                      color: accentDeep,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600),
-                ),
-                if (opt.tenpai) ...[
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final w in opt.ukeire.accepted) _tinyTileChip(w),
-                    ],
-                  ),
-                  if (opt.bestFanMultiplier > 1) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: [
-                        FanChip(label: '最优番型 ×${opt.bestFanMultiplier}'),
-                        if (loss != null)
-                          FanChip(label: '损失 ×$loss 番'),
-                      ],
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 「推荐」徽标：拟物小凸起（与 SkeuoButton 同光照语言）。
-  Widget _bestBadge(Color accent) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: GlassLight.begin,
-          end: GlassLight.end,
-          colors: [accent.lighten(0.24), accent.darken(0.1)],
-        ),
-        borderRadius: BorderRadius.circular(GlassRadius.pill),
-        boxShadow: GlassShadow.chip(accent),
-      ),
-      child: Text('推荐',
-          style: TextStyle(
-              color: GlassColors.textOnAccent,
-              fontSize: 11,
-              fontWeight: FontWeight.w700)),
-    );
-  }
-
-  Widget _tinyTileChip(AcceptedTile w) {
-    return Container(
-      padding: const EdgeInsets.all(2.5),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: GlassLight.begin,
-          end: GlassLight.end,
-          colors: [
-            GlassColors.surface(0.55),
-            GlassColors.surface(0.25),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Opacity(
-            opacity: w.remain == 0 ? 0.45 : 1,
-            child: MiniTile(tile: w.tile, width: 20),
-          ),
-          const SizedBox(width: 3),
-          Text('${w.remain}',
-              style: TextStyle(
-                  color: w.remain == 0
-                      ? GlassColors.textTertiary
-                      : GlassColors.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-
   Widget _resultCard({
     required IconData icon,
     required Color color,
@@ -1246,15 +1182,16 @@ class _CalculatorPageState extends State<CalculatorPage> {
     required String title,
     required Widget child,
   }) {
-    return ListView(
-      padding: _resultPadding(),
-      children: [
-        GlassCard(
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: GlassCard(
           frost: false,
-          surfaceTint: color,
-          tintStrength: 0.12,
+          surfaceTint: Color.lerp(GlassColors.glassWhite, color, 0.08),
+          tintStrength: 0.68,
+          raisedEdge: true,
           shadow: false,
-          radius: 20,
+          radius: 26,
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1275,7 +1212,7 @@ class _CalculatorPageState extends State<CalculatorPage> {
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

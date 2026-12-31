@@ -19,7 +19,10 @@ void main() async {
   ));
   final mode = await AppearancePrefs.load();
   final prefill = await _prefill();
-  runApp(KaWuXingApp(prefill: prefill, initialMode: mode));
+  runApp(GlassRendering(
+    allowRefraction: await GlassRendering.checkRefraction(),
+    child: KaWuXingApp(prefill: prefill, initialMode: mode),
+  ));
 }
 
 /// 调试用：预填手牌（仅 debug 生效）。

@@ -40,8 +40,7 @@ void main() {
   });
 
   test('暗色：文字/深化色在暗色玻璃面上的对比度 ≥ 4.5:1', () {
-    // 玻璃本体近似面：暗板岩玻璃不透明等价色
-    const darkSurface = Color(0xFF223041);
+    final darkSurface = GlassPalette.dark.glass;
     final checks = <String, Color>{
       'textPrimary': GlassPalette.dark.textPrimary,
       'textSecondary': GlassPalette.dark.textSecondary,
@@ -87,7 +86,7 @@ void main() {
     }
   });
 
-  test('暗色染色修正：彩色 tint 混向深板岩，白玻璃不变化', () {
+  test('暗色染色修正：彩色 tint 混向翡翠底色，白玻璃不变化', () {
     GlassColors.current = GlassPalette.dark;
     final tinted = GlassColors.tintForGlass(GlassColors.mint);
     expect(tinted.r, lessThan(GlassPalette.dark.mint.r));
@@ -131,7 +130,6 @@ void main() {
     expect(find.text('牌例'), findsOneWidget);
   });
 
-  // 光斑动画永续 repeat，pumpAndSettle 会超时——一律定长 pump。
   testWidgets('外观切换即时生效：规则页列表不残留旧主题色', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));

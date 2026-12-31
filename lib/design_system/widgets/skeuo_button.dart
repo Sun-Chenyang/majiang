@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_glass_theme.dart';
+import 'glass_card.dart';
 
 /// 微拟物触感按钮（Skeuo Button）。
 ///
@@ -177,6 +178,23 @@ class _SkeuoButtonState extends State<SkeuoButton> {
 
   Widget _glassFace(BorderRadius radius) {
     final accent = _accent;
+    // 圆形工具按钮与底栏共用棱光。它只覆盖环境底图，无需单独采样模糊。
+    if (_iconOnly) {
+      return GlassCard(
+        radius: 22,
+        frost: false,
+        raisedEdge: true,
+        tintStrength: _pressed ? 0.38 : 0.69,
+        shadow: !_pressed && widget.onPressed != null,
+        padding: EdgeInsets.zero,
+        child: SizedBox.square(
+          dimension: 44,
+          child: Icon(widget.icon, size: 22,
+            color: widget.accent == GlassColors.danger
+                ? GlassColors.dangerDeep : GlassColors.textPrimary),
+        ),
+      );
+    }
     final ink = widget.accent == null
         ? GlassColors.textPrimary
         // 玻璃底上文字需保证对比：浅色加深、暗色提亮

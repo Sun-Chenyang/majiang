@@ -74,14 +74,17 @@ abstract final class GlassColors {
 
   /// 品牌色在玻璃面上做文字/图标的可读变体（暗色换提亮 Deep）。
   static Color accentOnGlass(Color brand) => current.accentOnGlass(brand);
+
+  static Color thumbTint(Color brand) => current.thumbTint(brand);
+  static Color thumbInk(Color brand) => current.thumbInk(brand);
 }
 
 /// 文字样式（Typography）：颜色取当前调色板，字号/字重两套一致。
 abstract final class GlassTypography {
   static TextStyle get display => TextStyle(
-        fontSize: 26,
-        height: 1.25,
-        fontWeight: FontWeight.w700,
+        fontSize: 29,
+        height: 1.18,
+        fontWeight: FontWeight.w800,
         color: GlassColors.textPrimary,
         letterSpacing: -0.5,
       );
@@ -115,7 +118,7 @@ abstract final class GlassTypography {
         color: GlassColors.textTertiary,
       );
 
-  /// 高对比辅助字：直接落在环境底图（明暗流动的光斑）上的副标题、
+  /// 高对比辅助字：直接落在主题底图上的副标题、
   /// 搜索提示与列表描述用。tertiary 在浅色光斑上对比仅 ~2.2-2.6:1，
   /// 这类背景不定的文字一律升到 textSecondary（玻璃面上的装饰性
   /// 辅助字仍用 [caption]）。
@@ -150,7 +153,6 @@ abstract final class GlassDuration {
   static const Duration press = Duration(milliseconds: 110); // 按压物理反馈
   static const Duration switchToggle = Duration(milliseconds: 260); // 选中切换滑动
   static const Duration focus = Duration(milliseconds: 220); // 输入框聚焦光晕
-  static const Duration ambient = Duration(seconds: 7); // 环境光斑漂移周期
 }
 
 /// 阴影规范：双层柔影 = 近影（染色）+ 远影（漫反射）。
@@ -160,20 +162,23 @@ abstract final class GlassDuration {
 ///  - 远影：大 offset(右下)、大 blur、低 alpha，模拟漫反射悬浮感。
 abstract final class GlassShadow {
   /// 标准玻璃悬浮影。[ambient] 为环境染色（通常传页面主色调）。
-  static List<BoxShadow> soft([Color? ambient]) {
+  static List<BoxShadow> soft(Color? ambient, {bool translucent = false}) {
     final tint = ambient ?? GlassColors.iceBlue;
+    // 透镜会把下方两层影色一起采入，降低浓度，保持中心通透。
+    final strength = translucent ? 0.55 : 1.0;
     return [
-      // 近影：贴合作物，向右下偏移 2~6px，染环境色
+      // 近影混入环境色，压低饱和度，以免透过玻璃形成彩边。
       BoxShadow(
-        color: tint.withValues(alpha: 0.20),
-        blurRadius: 14,
-        offset: const Offset(2, 6),
+        color: Color.lerp(GlassColors.shadowInk, tint, 0.38)!
+            .withValues(alpha: 0.15 * strength),
+        blurRadius: 10,
+        offset: const Offset(1, 4),
       ),
       // 远影：中性墨色，大范围低浓度，制造空气感
       BoxShadow(
-        color: GlassColors.shadowInk.withValues(alpha: 0.10),
-        blurRadius: 30,
-        offset: const Offset(8, 18),
+        color: GlassColors.shadowInk.withValues(alpha: 0.12 * strength),
+        blurRadius: 24,
+        offset: const Offset(4, 12),
       ),
     ];
   }
@@ -396,8 +401,8 @@ abstract final class AppGlassTheme {
               secondary: Color(0xFF70B6FF),
               onSecondary: Colors.white,
               tertiary: Color(0xFFA58BFF),
-              surface: Color(0xFF10161D),
-              onSurface: Color(0xFFE9EFF5),
+              surface: Color(0xFF002720),
+              onSurface: Color(0xFFF8FFFD),
               error: Color(0xFFFF8FA3),
               onError: Colors.white,
             )
@@ -440,7 +445,7 @@ abstract final class AppGlassTheme {
   static SnackBarThemeData _snackBarTheme(bool dark) => SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark
-            ? const Color(0xE6223041) // 暗色玻璃实体
+            ? const Color(0xF0052F29) // 翡翠玻璃，压住下方文字
             : const Color(0xF2FFFFFF),
         contentTextStyle: GlassTypography.onGlass,
         elevation: 0,

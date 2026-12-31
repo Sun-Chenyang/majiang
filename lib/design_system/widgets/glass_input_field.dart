@@ -11,8 +11,8 @@ import '../app_glass_theme.dart';
 ///   1. 光晕壳：唯一的描边层 + 聚焦外发光。描边画在裁剪层之外，
 ///      圆角处完整（不会被 ClipRRect 裁掉外半圈）；
 ///   2. 磨砂层：BackdropFilter σ=9，只负责模糊；
-///   3. 玻璃底：白玻璃对角渐变（左上受光）；
-///   4. 凹槽内阴影：沿边缘的描边式渐变（见 [_EdgeInnerShadowPainter]），
+///   3. 玻璃底：主题玻璃对角渐变（左上受光）；
+///   4. 凹槽内阴影：沿边缘的描边式渐变（见 [GlassInsetPainter]），
 ///      顶部背光、底部受光，圆角弧段自然连续，左右不会断开。
 class GlassInputField extends StatefulWidget {
   const GlassInputField({
@@ -92,9 +92,11 @@ class _GlassInputFieldState extends State<GlassInputField> {
   @override
   Widget build(BuildContext context) {
     final accent = widget.accent ?? GlassColors.mint;
-    final borderWidth = 1.3;
-    final outer = Radius.circular(GlassRadius.sm);
-    final inner = Radius.circular(GlassRadius.sm - borderWidth / 2);
+    final solid = MediaQuery.highContrastOf(context);
+    const borderWidth = 1.3;
+    const outer = Radius.circular(GlassRadius.lg);
+    const inner = Radius.circular(GlassRadius.lg - borderWidth);
+    final glass = GlassColors.glassWhite;
 
     return AnimatedContainer(
       duration: GlassDuration.focus,
@@ -120,7 +122,7 @@ class _GlassInputFieldState extends State<GlassInputField> {
           border: Border.all(
             color: _focused
                 ? accent.withValues(alpha: 0.55)
-                : GlassColors.rim(0.65),
+                : GlassColors.rim(0.86),
             width: borderWidth,
           ),
         ),
@@ -128,25 +130,26 @@ class _GlassInputFieldState extends State<GlassInputField> {
         child: ClipRRect(
           borderRadius: BorderRadius.all(inner),
           child: BackdropFilter(
+            enabled: !solid,
             filter: ui.ImageFilter.blur(sigmaX: 9, sigmaY: 9),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: GlassLight.begin,
                   end: GlassLight.end,
+                  // 翡翠底图较亮的纹样经过左侧时也要压住底色，避免淹没搜索提示。
                   colors: [
-                    GlassColors.surface(0.45),
-                    GlassColors.surface(0.20),
+                    glass.withValues(alpha: solid ? 1 : 0.60),
+                    glass.withValues(alpha: solid ? 1 : 0.36),
                   ],
                 ),
               ),
               // ④ 沿边内阴影
               child: CustomPaint(
-                foregroundPainter: _EdgeInnerShadowPainter(
+                foregroundPainter: GlassInsetPainter(
                   borderWidth: borderWidth,
-                  radius: GlassRadius.sm,
-                  // 顶带背光色随主题：浅色冷墨；暗色用投影墨（纯黑）加深
-                  // 浓度——深板岩底上淡黑不可见，提到 0.5 才有凹槽感
+                  radius: inner.x,
+                  // 顶带背光色随主题：翡翠底上要加深投影才有凹槽感。
                   shadowColor: _focused
                       ? accent.darken(0.15).withValues(alpha: 0.30)
                       : GlassColors.shadowInk.withValues(
@@ -161,8 +164,7 @@ class _GlassInputFieldState extends State<GlassInputField> {
                         Icon(
                           widget.prefixIcon,
                           size: 20,
-                          // 未聚焦态与提示文字同级：玻璃面在浅色光斑上
-                          // 会被穿透提亮，tertiary 看不清，用 secondary
+                          // 未聚焦态与提示文字使用相同的对比度。
                           color: _focused
                               ? GlassColors.accentOnGlass(accent).darken(0.2)
                               : GlassColors.textSecondary,
@@ -195,8 +197,6 @@ class _GlassInputFieldState extends State<GlassInputField> {
                             hintText: widget.hint,
                             hintStyle: TextStyle(
                               fontSize: 14.5,
-                              // 提示文字在磨砂玻璃上仍会被浅色光斑穿透，
-                              // tertiary 对比不足，用 secondary
                               color: GlassColors.textSecondary,
                               fontWeight: FontWeight.w500,
                             ),
@@ -260,12 +260,13 @@ class _GlassInputFieldState extends State<GlassInputField> {
 ///    左右上角弧段按其 y 位置自然取色，左右垂直边已渐变到透明
 ///    （不该有阴影的位置恰好没有），全程贴边、圆角连续、左右无断口；
 ///  - 底部受光：同理反向，7px 内从透明到白。
-class _EdgeInnerShadowPainter extends CustomPainter {
-  _EdgeInnerShadowPainter({
+class GlassInsetPainter extends CustomPainter {
+  GlassInsetPainter({
     required this.borderWidth,
     required this.radius,
     required this.shadowColor,
-  });
+    double depth = 9,
+  }) : _topBand = depth, _bottomBand = depth * 7 / 9;
 
   /// 外层描边宽度：内阴影的起点（描边内缘）。
   final double borderWidth;
@@ -278,8 +279,8 @@ class _EdgeInnerShadowPainter extends CustomPainter {
   /// （底部受光带走 rim() 门面，颜色不经过参数，需此兜底）。
   bool? _paintedDark;
 
-  static const double _topBand = 9; // 顶部背光带宽度
-  static const double _bottomBand = 7; // 底部受光带宽度
+  final double _topBand;
+  final double _bottomBand;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -331,7 +332,8 @@ class _EdgeInnerShadowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_EdgeInnerShadowPainter oldDelegate) =>
+  bool shouldRepaint(GlassInsetPainter oldDelegate) =>
+      oldDelegate._topBand != _topBand ||
       oldDelegate.shadowColor != shadowColor ||
       oldDelegate.radius != radius ||
       oldDelegate.borderWidth != borderWidth ||

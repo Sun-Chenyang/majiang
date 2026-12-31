@@ -42,10 +42,10 @@ class GlassPalette {
   final Color textOnAccent;
 
   // —— 玻璃材质 ——
-  /// 玻璃本体色（GlassCard surfaceTint 缺省）：浅色纯白 / 暗色深板岩。
+  /// 玻璃本体色（GlassCard surfaceTint 缺省）：浅色纯白 / 暗色翡翠。
   final Color glass;
 
-  /// 投影墨色：浅色冷调蓝灰 / 暗色纯黑。
+  /// 投影墨色：浅色冷调蓝灰 / 暗色深松绿。
   final Color shadowInk;
 
   /// 弹层遮罩基色。
@@ -55,8 +55,8 @@ class GlassPalette {
   /// 底图对角渐变（左上→右下，3 档）。
   final List<Color> ambientBase;
 
-  /// 光斑浓度缩放：暗色约 0.55（保留色相流动但整体沉静）。
-  final double blobAlphaScale;
+  /// 与主题一同切换的本地底图。读取期间用 ambientBase 兜底。
+  final String wallpaper;
 
   // —— 白玻璃表面缩放：业务里"画白玻璃"的 alpha 乘子 ——
   /// 表面填充：浅色 1.0 / 暗色 0.22（低透明白，避免刺眼）。
@@ -66,11 +66,11 @@ class GlassPalette {
   final double rimAlphaScale;
 
   // —— 大面积玻璃面（弹层 / 底栏船体）：内容可读性优先的专用填充 ——
-  /// 弹层玻璃（亮端/暗端）：浅色白玻璃，暗色近实体深板岩玻璃。
+  /// 弹层玻璃（亮端/暗端）：浅色冰蓝水晶，暗色半透翡翠。
   final Color sheetHi;
   final Color sheetLo;
 
-  /// 底栏船体填充（亮端/暗端）：浅色近无色，暗色深板岩半透。
+  /// 底栏船体填充（亮端/暗端）：浅色近无色，暗色翡翠半透。
   final Color hullHi;
   final Color hullLo;
 
@@ -97,7 +97,7 @@ class GlassPalette {
     required this.shadowInk,
     required this.scrim,
     required this.ambientBase,
-    required this.blobAlphaScale,
+    required this.wallpaper,
     required this.surfaceAlphaScale,
     required this.rimAlphaScale,
     required this.sheetHi,
@@ -115,10 +115,29 @@ class GlassPalette {
   Color rim(double alpha) =>
       Colors.white.withValues(alpha: alpha * rimAlphaScale);
 
-  /// GlassCard 染色修正：暗色下把彩色 tint 向深板岩混合，
+  /// GlassCard 染色修正：暗色下把彩色 tint 向深翡翠混合，
   /// 得到"彩色暗玻璃"而非高饱和亮色块；浅色原样返回。
   Color tintForGlass(Color tint) =>
       isDark ? Color.lerp(tint, glass, 0.55)! : tint;
+
+  /// 浅色滑块透出品牌色，翡翠桌面统一用浅金色琉璃和深绿字。
+  Color thumbTint(Color accent) {
+    if (isDark) return const Color(0xFFF8DFA1);
+    // 冰蓝和紫色比薄荷色更暗，减少染色以保持高对比模式下的可读性。
+    return Color.lerp(glass, accent, accent == mint ? 0.64 : 0.52)!;
+  }
+
+  Color thumbInk(Color accent) =>
+      isDark ? const Color(0xFF103D2F) : accentOnGlass(accent);
+
+  List<Color> thumbFill(Color accent) {
+    final tint = thumbTint(accent);
+    // 金色滑块的背光端也留足亮度，保证深色字经过牌面和桌布时均可读。
+    return [
+      isDark ? const Color(0xFFFFEDBD) : Color.lerp(glass, tint, 0.57)!,
+      tint.withValues(alpha: isDark ? 0.78 : 0.80),
+    ];
+  }
 
   /// 品牌色做玻璃面上的文字/图标用色（"玻璃上可读变体"）：
   ///  - 暗色：换提亮 Deep 变体（基础品牌色亮度不足——lavender 仅
@@ -126,7 +145,7 @@ class GlassPalette {
   ///    ≥ 4.5:1）；
   ///  - 浅色：换加深 Deep 变体（基础品牌色是"环境光色相"，亮度过高，
   ///    在白玻璃上对比仅 ~1.5:1——底栏选中文字实测）。
-  /// 非品牌三色原样返回。底栏选中 tab 渐变文字走这里。
+  /// 非品牌三色原样返回。滑块选中态走 thumbInk。
   Color accentOnGlass(Color brand) {
     if (brand == mint) return mintDeep;
     if (brand == iceBlue) return iceDeep;
@@ -140,62 +159,62 @@ class GlassPalette {
     iceBlue: Color(0xFF70B6FF),
     lavender: Color(0xFFA58BFF),
     canvas: Color(0xFFF8FAFC),
-    mintDeep: Color(0xFF0D9C80),
-    iceDeep: Color(0xFF2E6FD0),
-    lavenderDeep: Color(0xFF6F4FD4),
+    mintDeep: Color(0xFF006257),
+    iceDeep: Color(0xFF1553A7),
+    lavenderDeep: Color(0xFF5740AE),
     warning: Color(0xFFFFB454),
-    warningDeep: Color(0xFFAD6410),
+    warningDeep: Color(0xFF824005),
     danger: Color(0xFFFF8FA3),
-    dangerDeep: Color(0xFFD6385F),
+    dangerDeep: Color(0xFFB72B4A),
     neutral: Color(0xFF9DB0BC),
-    neutralDeep: Color(0xFF5F7482),
-    textPrimary: Color(0xFF1B2A33),
-    textSecondary: Color(0xFF556774),
-    textTertiary: Color(0xFF93A3AE),
+    neutralDeep: Color(0xFF435B6C),
+    textPrimary: Color(0xFF102638),
+    textSecondary: Color(0xFF304C5F),
+    textTertiary: Color(0xFF455F70),
     textOnAccent: Color(0xFFFFFFFF),
     glass: Color(0xFFFFFFFF),
-    shadowInk: Color(0xFF33526B),
+    shadowInk: Color(0xFF244C68),
     scrim: Color(0xFF1B2A33),
-    ambientBase: [Color(0xFFFDFFFF), Color(0xFFEFF4FA), Color(0xFFE7EEF7)],
-    blobAlphaScale: 1.0,
+    ambientBase: [Color(0xFFFDFFFF), Color(0xFFEAF8FC), Color(0xFFD4EAF0)],
+    wallpaper: 'assets/backgrounds/crystal.webp',
     surfaceAlphaScale: 1.0,
     rimAlphaScale: 1.0,
-    sheetHi: Color(0xA8FFFFFF), // 白玻璃 α0.66
-    sheetLo: Color(0x61FFFFFF), // 白玻璃 α0.38
-    hullHi: Color(0x24FFFFFF), // 近无色 α0.14
-    hullLo: Color(0x0DFFFFFF), // α0.05
+    sheetHi: Color(0xB8F6FEFF),
+    sheetLo: Color(0x91E6F5FF),
+    hullHi: Color(0x97FFFFFF), // 亮端仍有底色，给滚动经过的牌面留出折射空间
+    hullLo: Color(0x69EAF7FF),
   );
 
-  /// 暗色调色板：深板岩基底 + 同色相光斑（浓度减半）+ 提亮 Deep 文字色。
+  /// 翡翠桌布上的透绿玻璃，象牙白牌面和浅金色滑块不参与反转。
   static const GlassPalette dark = GlassPalette(
     isDark: true,
     mint: Color(0xFF64D2B7),
     iceBlue: Color(0xFF70B6FF),
     lavender: Color(0xFFA58BFF),
-    canvas: Color(0xFF10161D),
-    mintDeep: Color(0xFF5CE0C3),
-    iceDeep: Color(0xFF8CC6FF),
-    lavenderDeep: Color(0xFFC3ABFF),
+    canvas: Color(0xFF002720),
+    mintDeep: Color(0xFFA6FFDA),
+    iceDeep: Color(0xFFA6DDFF),
+    lavenderDeep: Color(0xFFD7CBFF),
     warning: Color(0xFFFFB454),
-    warningDeep: Color(0xFFFFCB85),
+    warningDeep: Color(0xFFFFE7AE),
     danger: Color(0xFFFF8FA3),
-    dangerDeep: Color(0xFFFFAEBD),
+    dangerDeep: Color(0xFFFFB8A9),
     neutral: Color(0xFF9DB0BC),
-    neutralDeep: Color(0xFF9FB3C2),
-    textPrimary: Color(0xFFE9EFF5),
-    textSecondary: Color(0xFFABB9C6),
-    textTertiary: Color(0xFF74879A),
+    neutralDeep: Color(0xFFBBD9CC),
+    textPrimary: Color(0xFFF8FFFD),
+    textSecondary: Color(0xFFE0EEE6),
+    textTertiary: Color(0xFFB5D6CA),
     textOnAccent: Color(0xFFFFFFFF),
-    glass: Color(0xFF223041),
-    shadowInk: Color(0xFF000000),
-    scrim: Color(0xFF000000),
-    ambientBase: [Color(0xFF1D2735), Color(0xFF141C28), Color(0xFF0D141E)],
-    blobAlphaScale: 0.55,
+    glass: Color(0xFF052F29),
+    shadowInk: Color(0xFF001412),
+    scrim: Color(0xFF000E0B),
+    ambientBase: [Color(0xFF0B4939), Color(0xFF02392E), Color(0xFF002720)],
+    wallpaper: 'assets/backgrounds/jade.webp',
     surfaceAlphaScale: 0.22,
     rimAlphaScale: 0.35,
-    sheetHi: Color(0xF0263650), // 近实体深板岩玻璃：内容可读性优先
-    sheetLo: Color(0xD9223044),
-    hullHi: Color(0x80223041), // 深板岩 α0.50：船体在暗底上保有体量
-    hullLo: Color(0x4D223041), // α0.30
+    sheetHi: Color(0xC709493A), // 亮端保留足够底色，压住下方的白牌
+    sheetLo: Color(0xA303302B),
+    hullHi: Color(0xBF0B4036),
+    hullLo: Color(0xAC022521),
   );
 }

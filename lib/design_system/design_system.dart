@@ -9,4 +9,5 @@ export 'widgets/glass_bottom_bar.dart';
 export 'widgets/glass_card.dart';
 export 'widgets/glass_input_field.dart';
 export 'widgets/glass_sheet.dart';
+export 'widgets/glass_segments.dart';
 export 'widgets/skeuo_button.dart';

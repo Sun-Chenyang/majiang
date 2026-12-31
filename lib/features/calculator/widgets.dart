@@ -224,11 +224,11 @@ class PoolTileCell extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
                   decoration: BoxDecoration(
-                    // 薄荷→冰蓝的对角渐变角标：受光方向与全局一致
+                    // 角标固定用深青衬白字，不随暗色主题提亮。
                     gradient: LinearGradient(
                       begin: GlassLight.begin,
                       end: GlassLight.end,
-                      colors: [GlassColors.mint, GlassColors.iceBlue],
+                      colors: [GlassColors.mint.darken(0.38), GlassColors.iceBlue.darken(0.48)],
                     ),
                     borderRadius: BorderRadius.circular(GlassRadius.pill),
                     border: Border.all(
