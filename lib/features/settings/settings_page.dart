@@ -58,7 +58,7 @@ class SettingsPage extends StatelessWidget {
           ]),
           const SizedBox(height: 14),
           _section('关于', [
-            _aboutRow('应用', '卡五星听牌器 v1.3.2'),
+            _aboutRow('应用', '卡五星听牌器 v1.3.3'),
             _aboutRow('定位', '单机离线工具 · 无账号 · 无网络依赖'),
             _aboutRow('数据', '规则内容整理自本地规则文档'),
           ]),
