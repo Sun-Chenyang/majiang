@@ -42,16 +42,18 @@ void main(List<String> args) async {
   // 3. 归档重命名
   final srcDir = Directory('build/app/outputs/flutter-apk');
   final dstDir = Directory('build/release')..createSync(recursive: true);
-  var count = 0;
-  for (final f in srcDir.listSync()) {
-    final name = f.uri.pathSegments.last;
-    if (!name.endsWith('-release.apk') || f is! File) continue;
-    final abi = name.replaceFirst('app-', '').replaceFirst('-release.apk', '');
+  // 目录可能同时留有旧版通用包 app-release.apk，只归档本次的三种架构。
+  const abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
+  for (final abi in abis) {
+    final f = File('${srcDir.path}/app-$abi-release.apk');
+    if (!f.existsSync()) {
+      stderr.writeln('缺少产物 ${f.path}');
+      exit(1);
+    }
     final dst = File('${dstDir.path}/kawuxing-$version-$abi-release.apk');
     f.copySync(dst.path);
     final kb = (dst.lengthSync() / 1024 / 1024).toStringAsFixed(1);
     print('→ ${dst.path}  (${kb}MB)');
-    count++;
   }
-  print('\n完成：$count 个产物已归档到 build/release/');
+  print('\n完成：${abis.length} 个产物已归档到 build/release/');
 }

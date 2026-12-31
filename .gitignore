@@ -38,6 +38,7 @@ android/local.properties
 
 # ---- 项目私有（不随仓库分发） ----
 /docs/
+/library/参考代码
 # 截图：开发过程截图不入库，README 展示图除外
 /screenshots/*
 !/screenshots/readme/
