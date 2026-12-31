@@ -21,6 +21,20 @@ import 'package:kawuxing/core/ting.dart';
 import 'test_util.dart';
 
 void main() {
+  test('一向听全量两摸搜索，预热后单手低于 100ms', () {
+    final h = HandState(
+      handKinds([2, 2, 3, 4, 4, 4, 5, 6, 6, 7, 14, 15, 16, 20]),
+      {},
+    );
+    const ctx = WinContext(selfDraw: true);
+    analyzeHand(h, ctx);
+    final watch = Stopwatch()..start();
+    final advice = analyzeHand(h, ctx).advice!;
+    watch.stop();
+    expect(advice.options.first.forecast!.outcomes, 4830);
+    expect(watch.elapsed, lessThan(const Duration(milliseconds: 100)));
+  });
+
   test('PRD §5：单次全量计算 < 100ms（14 张打牌建议 + 13 张进张各 10 组）', () {
     final rng = Random(99);
     for (var i = 0; i < 10; i++) {
@@ -28,8 +42,11 @@ void main() {
       final sw = Stopwatch()..start();
       analyzeHand(hand14, WinContext.defaults);
       sw.stop();
-      expect(sw.elapsed, lessThan(const Duration(milliseconds: 100)),
-          reason: '第 $i 组 14 张全量分析超时');
+      expect(
+        sw.elapsed,
+        lessThan(const Duration(milliseconds: 100)),
+        reason: '第 $i 组 14 张全量分析超时',
+      );
 
       final hand13 = HandState(randomHand(rng, 13), const {});
       sw
@@ -37,8 +54,11 @@ void main() {
         ..start();
       analyzeHand(hand13, WinContext.defaults);
       sw.stop();
-      expect(sw.elapsed, lessThan(const Duration(milliseconds: 100)),
-          reason: '第 $i 组 13 张全量分析超时');
+      expect(
+        sw.elapsed,
+        lessThan(const Duration(milliseconds: 100)),
+        reason: '第 $i 组 13 张全量分析超时',
+      );
     }
   });
 

@@ -5,6 +5,7 @@
 library;
 
 import 'advice.dart';
+import 'forecast.dart';
 import 'hand_state.dart';
 import 'meld_advice.dart';
 import 'rules_config.dart';
@@ -59,8 +60,9 @@ class HandAnalysis {
 
 HandAnalysis analyzeHand(
   HandState hand,
-  WinContext ctx,
-) {
+  WinContext ctx, {
+  DiscardStrategy strategy = DiscardStrategy.balanced,
+}) {
   final count = hand.count;
   final validPhase = hand.validPhase;
   final drawPhase = hand.isDrawPhase;
@@ -90,11 +92,7 @@ HandAnalysis analyzeHand(
   if (drawPhase) {
     final shanten = calculateShanten(hand.concealed, meldCount);
     if (shanten == -1) {
-      final wins = evaluateWinStructures(
-        hand.concealed,
-        hand.honorMelds,
-        ctx,
-      );
+      final wins = evaluateWinStructures(hand.concealed, hand.honorMelds, ctx);
       return HandAnalysis(
         count: count,
         validPhase: true,
@@ -109,7 +107,7 @@ HandAnalysis analyzeHand(
         notices: notices,
       );
     }
-    final advice = rankDiscards(hand, ctx);
+    final advice = rankDiscards(hand, ctx, strategy: strategy);
     return HandAnalysis(
       count: count,
       validPhase: true,

@@ -51,6 +51,9 @@ class UkeireResult {
 
   const UkeireResult(this.shanten, this.accepted);
 
+  /// 灰化的牌保留在明细中，汇总只统计仍有未见张数的牌种。
+  int get liveKinds => accepted.where((a) => a.remain > 0).length;
+
   int get totalRemain =>
       accepted.fold(0, (s, a) => s + a.remain);
 }

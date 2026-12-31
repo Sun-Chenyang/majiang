@@ -13,9 +13,8 @@
 /// 碰/杠字牌自动并入 honorMelds，三元番型补全与剩余张数扣减同步生效。
 library;
 
-import 'dart:typed_data';
-
 import 'advice.dart';
+import 'forecast.dart';
 import 'hand_state.dart';
 import 'rules_config.dart';
 import 'shanten.dart';
@@ -79,9 +78,10 @@ class MeldAdvice {
 
 /// 是否值得鸣（FR7.1）：向听数下降，或持平且进张更多。
 bool isRecommendedOption(MeldOption o, MeldAdvice a) =>
-    o.shantenAfter < a.currentShanten ||
-    (o.shantenAfter == a.currentShanten &&
-        o.totalRemain > a.currentTotalRemain);
+    o.totalRemain > 0 &&
+    (o.shantenAfter < a.currentShanten ||
+        (o.shantenAfter == a.currentShanten &&
+            o.totalRemain > a.currentTotalRemain));
 
 /// UI 展示筛选：
 ///  - 推荐项（向听下降 / 持平且进张更多）；
@@ -91,7 +91,7 @@ bool isRecommendedOption(MeldOption o, MeldAdvice a) =>
 bool isWorthShowing(MeldOption o, MeldAdvice a) {
   if (o.breaksTenpai) return a.currentShanten == 0;
   if (isRecommendedOption(o, a)) return true;
-  return o.isGang && o.shantenAfter <= a.currentShanten;
+  return o.isGang && o.totalRemain > 0 && o.shantenAfter <= a.currentShanten;
 }
 
 /// 计算鸣牌建议。输入须为待摸态（3n+1 张），[current] 为该手牌的
@@ -101,50 +101,62 @@ MeldAdvice computeMeldAdvice(
   UkeireResult current,
   WinContext ctx,
 ) {
-  final c = Uint8List.fromList(hand.concealed);
+  final c = hand.concealed;
   final currentShanten = current.shanten;
   final currentTotalRemain = current.totalRemain;
 
   // 七对作废判定：无副露且七对分支不劣于标准型（含并列——此时碰掉
   // 的是七对路线的搭子，同样值得提醒）。
-  final sevenPairsActive = hand.meldCount == 0 &&
+  final sevenPairsActive =
+      hand.meldCount == 0 &&
       sevenPairsShanten(c) <= standardShanten(c, hand.meldCount);
 
   final options = <MeldOption>[];
   for (var t = 0; t < kTileKindCount; t++) {
-    if (c[t] < 2) continue;
-    final meldsAfter = {...hand.honorMelds, if (isHonor(t)) t};
+    if (c[t] < 2 || hand.remainCount(t) == 0) continue;
 
     // 碰：−2 → 待打态，跑最优切牌
-    c[t] -= 2;
-    final pengBest = rankDiscards(HandState(c, meldsAfter), ctx).options.first;
-    options.add(MeldOption(
-      tile: t,
-      isGang: false,
-      discard: pengBest.discard,
-      shantenAfter: pengBest.shanten,
-      ukeireKinds: pengBest.ukeire.accepted.length,
-      totalRemain: pengBest.totalRemain,
-      breaksTenpai: currentShanten == 0 && pengBest.shanten > 0,
-      killsSevenPairs: sevenPairsActive,
-    ));
-    c[t] += 2;
+    // 碰与不碰沿用即时进张口径，避免为每个假设碰牌再次做两摸搜索。
+    final pengBest = rankDiscards(
+      hand.afterCall(t, gang: false),
+      ctx,
+      strategy: DiscardStrategy.speed,
+      lookAhead: false,
+    ).options.first;
+    options.add(
+      MeldOption(
+        tile: t,
+        isGang: false,
+        discard: pengBest.discard,
+        shantenAfter: pengBest.shanten,
+        ukeireKinds: pengBest.ukeire.liveKinds,
+        totalRemain: pengBest.totalRemain,
+        breaksTenpai:
+            currentShanten == 0 &&
+            (pengBest.shanten > 0 ||
+                (currentTotalRemain > 0 && pengBest.totalRemain == 0)),
+        killsSevenPairs: sevenPairsActive,
+      ),
+    );
 
     // 明杠：−3 → 补摸后回待摸态，重算进张
     if (c[t] == 3) {
-      c[t] -= 3;
-      final uk = computeUkeire(HandState(c, meldsAfter), ctx);
-      options.add(MeldOption(
-        tile: t,
-        isGang: true,
-        discard: null,
-        shantenAfter: uk.shanten,
-        ukeireKinds: uk.accepted.length,
-        totalRemain: uk.totalRemain,
-        breaksTenpai: currentShanten == 0 && uk.shanten > 0,
-        killsSevenPairs: sevenPairsActive,
-      ));
-      c[t] += 3;
+      final uk = computeUkeire(hand.afterCall(t, gang: true), ctx);
+      options.add(
+        MeldOption(
+          tile: t,
+          isGang: true,
+          discard: null,
+          shantenAfter: uk.shanten,
+          ukeireKinds: uk.liveKinds,
+          totalRemain: uk.totalRemain,
+          breaksTenpai:
+              currentShanten == 0 &&
+              (uk.shanten > 0 ||
+                  (currentTotalRemain > 0 && uk.totalRemain == 0)),
+          killsSevenPairs: sevenPairsActive,
+        ),
+      );
     }
   }
 
@@ -160,7 +172,7 @@ MeldAdvice computeMeldAdvice(
 
   return MeldAdvice(
     currentShanten: currentShanten,
-    currentUkeireKinds: current.accepted.length,
+    currentUkeireKinds: current.liveKinds,
     currentTotalRemain: currentTotalRemain,
     options: options,
   );
